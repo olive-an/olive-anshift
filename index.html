@@ -6,6 +6,7 @@
      携帯が前の画面を覚えていても、これを見て自動で読み込み直す。 -->
 <meta name="app-ver" content="2026-10-29a">
 <meta http-equiv="Cache-Control" content="no-cache">
+<meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -918,7 +919,7 @@ footer{text-align:center;padding:20px;color:var(--sub);font-size:13px;border-top
   title="いちばん上に戻る" aria-label="いちばん上に戻る">⬆<span class="topbtn-t">トップ</span></button>
 
 <script>
-const ADMIN_PW="5103";
+/* 開発版：画面の中の合言葉は廃止（権限はサーバーで確認） */
 
 /* ===== シフトの締め切り日 =====
    変えるときは、この1行だけを直す。画面の3か所に自動で反映する。
@@ -1041,7 +1042,9 @@ function doUpdateNow(){
 }
 
 // ★ GASのURLをここに設定（マニュアルのSTEP3で取得）
-const GAS_URL="https://script.google.com/macros/s/AKfycbxSi_PQ3iCB-5tOJjxhL2-42dvxP5cFJWAnyZ1VOXdz-cZmFutu7AIcQL--ZWKFI8Y/exec";
+/* 開発版：本番のGASには接続しない。新しいサーバーの /exec を月曜日に SHIFT_GAS_URL へ入れる */
+const SHIFT_GAS_URL="";
+const GAS_URL=window.__SHIFT_GAS_URL_TEST||SHIFT_GAS_URL||"YOUR_GAS_URL";
 const DOW=["日","月","火","水","木","金","土"];
 const HOL={
   "2025-01-01":1,"2025-01-13":1,"2025-02-11":1,"2025-02-23":1,"2025-02-24":1,
@@ -3462,5 +3465,106 @@ function goTop(){
 
 window.addEventListener("load",function(){try{init();}catch(e){console.error(e);}});
 </script>
+<!-- ===== 開発版 No.014：職員ID＋PINでログインしてから使う（サーバーで本人・権限を確認） =====
+     本番の配布中URL（main）は変えません。このブロックは開発ブランチだけにあります。
+     サーバーURLは SHIFT_GAS_URL（月曜に /exec が届いてから入れる）。テストでは window.__SHIFT_GAS_URL_TEST。 -->
+<div id="authWrap" class="auth-wrap" hidden>
+  <form id="authForm" class="auth-box" autocomplete="on">
+    <div class="auth-title">シフト希望　ログイン</div>
+    <p class="auth-sub">職員IDとPINを入れてください。名前は自動で入ります。</p>
+    <label>職員ID<input name="id" autocomplete="username" required maxlength="32"></label>
+    <label>PIN（数字）<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" required></label>
+    <label class="auth-otp" hidden>確認コード（認証アプリの6けた）<input name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+    <button class="btn btn-gr" type="submit">ログイン</button>
+    <div class="auth-msg" role="alert"></div>
+    <p class="auth-note">共用の端末では、使い終わったら右上の「ログアウト」を押してください。30分さわらないと自動でログアウトします。</p>
+  </form>
+</div>
+<div id="authBar" class="auth-bar" hidden><span id="authWho"></span><button type="button" id="authOut">ログアウト</button></div>
+<style>
+.auth-wrap{position:fixed;inset:0;z-index:9999;background:rgba(20,40,40,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+.auth-wrap[hidden],.auth-bar[hidden],.auth-otp[hidden]{display:none}
+.auth-box{background:#fff;border-radius:16px;padding:20px;width:100%;max-width:360px;display:flex;flex-direction:column;gap:10px}
+.auth-box label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:15px}
+.auth-box input{font-size:18px;padding:10px;border:1px solid #c9d3d3;border-radius:10px;min-height:44px}
+.auth-title{font-size:19px;font-weight:800}.auth-sub,.auth-note{font-size:13px;color:#555;margin:0}.auth-msg{color:#b3261e;font-size:14px;min-height:1em}
+.auth-bar{position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:9000;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;background:#eef6f4;border:1px solid #cfe3de;border-radius:999px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.12);max-width:calc(100vw - 90px)}
+#authWho{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.auth-bar button{border:1px solid #9bb;border-radius:8px;background:#fff;padding:6px 10px;min-height:36px}
+</style>
+<script>
+(function(){
+  var URL_=window.__SHIFT_GAS_URL_TEST||(typeof SHIFT_GAS_URL!=='undefined'?SHIFT_GAS_URL:'');
+  var KEY='oliveShiftAuthV2', IDLE_MIN=window.__SHIFT_IDLE_MIN_TEST||30, AU={tok:'',exp:0,user:null}, idleT=null, nameToId={};
+  function save(){try{localStorage.setItem(KEY,JSON.stringify({tok:AU.tok,exp:AU.exp}))}catch(e){}}
+  function clear(){AU.tok='';AU.exp=0;AU.user=null;try{localStorage.removeItem(KEY)}catch(e){}}
+  async function api(action,body){
+    if(!URL_) return {ok:false,code:'NOURL'};
+    try{var r=await fetch(URL_,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:action,token:AU.tok},body||{}))});return await r.json()}
+    catch(e){return {ok:false,code:'net'}}
+  }
+  function needLogin(msg){clear();show(msg||'');}
+  function show(msg){var w=document.getElementById('authWrap');w.hidden=false;w.querySelector('.auth-msg').textContent=msg||'';document.getElementById('authBar').hidden=true;
+    if(!URL_)w.querySelector('.auth-msg').textContent='開発版：サーバーのURLがまだ入っていません（月曜日に設定）';}
+  function setUser(u){AU.user=u;var n=document.getElementById('empName');if(n){n.value=u.name;n.readOnly=true;n.dispatchEvent(new Event('input'));}
+    document.getElementById('authWho').textContent=u.name+'（'+u.role+'）';document.getElementById('authBar').hidden=false;document.getElementById('authWrap').hidden=true;resetIdle();}
+  function resetIdle(){clearTimeout(idleT);idleT=setTimeout(function(){if(AU.tok){api('logout');needLogin('しばらく操作がなかったため、ログアウトしました');}},IDLE_MIN*60000);}
+  ['click','keydown','touchstart'].forEach(function(ev){document.addEventListener(ev,function(){if(AU.tok)resetIdle()},{passive:true})});
+  window.SHIFT_AUTH={get user(){return AU.user},api:api};
+  document.getElementById('authOut').onclick=async function(){await api('logout');needLogin('ログアウトしました');};
+  document.getElementById('authForm').addEventListener('submit',async function(e){e.preventDefault();var f=e.target,m=f.querySelector('.auth-msg'),ol=f.querySelector('.auth-otp');
+    var j=await api('login',{id:f.id.value.trim(),pin:f.pin.value,otp:ol.hidden?'':f.otp.value,token:undefined});
+    if(j.code==='OTP'||j.code==='OTP_NG'){ol.hidden=false;f.otp.value='';m.textContent=j.code==='OTP'?'認証アプリの6けたも入れてください':'確認コードがちがいます';return}
+    f.pin.value='';ol.hidden=true;
+    if(j.ok){AU.tok=j.token;AU.exp=j.exp;save();setUser(j.user);return}
+    m.textContent=({LOCK:'続けて間違えたため、15分ログインできません',net:'サーバーにつながりません',NOURL:'開発版：サーバーのURLがまだ入っていません',NOAPP:'このアプリを使う権限がありません',NOHOME:'担当ホームが登録されていません',OTP_SETUP:'二段階認証がまだ設定されていません'})[j.code]||'職員IDかPINがちがいます';});
+  /* --- 以前の仕組みを置き換える --- */
+  window.doSendConfirmed=async function(){
+    if(window.sending)return; window.sending=true; sendingOn(); closeConfirm();
+    var btn=document.getElementById('sendBtn'), stamp=stampLine(new Date()), txt=buildText()+'\n'+stamp;
+    window._lastSentText=txt;
+    var period=(rangeStart.getMonth()+1)+'/'+rangeStart.getDate()+'〜'+(rangeEnd.getMonth()+1)+'/'+rangeEnd.getDate();
+    if(btn){btn.disabled=true;btn.style.opacity='0.6';btn.textContent='送信中...';}
+    var image='';try{image=buildCalendarCanvas(1).toDataURL('image/png').split(',')[1]||''}catch(e){}
+    var j=await api('submit',{period:period,text:txt,image:image});
+    if(!j.ok&&j.code==='BAD'&&image)j=await api('submit',{period:period,text:txt});   // 画像が大きすぎるときは本文だけ
+    window.sending=false; sendingOff();
+    if(j.code==='AUTH'){needLogin('もう一度ログインしてください（入力はそのまま残っています）');sendFailed(btn,'ログインが切れていました。ログインしてから、もう一度「送信」を押してください。');return}
+    if(!j.ok){sendFailed(btn,j.code==='net'?'通信ができませんでした。電波の良いところでもう一度お試しください。':('送信できませんでした：'+(j.msg||j.code)));return}
+    keepSave(AU.user.name,period,txt); showSentDone(btn);
+  };
+  window.fetchGASData=async function(){
+    var lv=AU.user?AU.user.lv:0, j=await api(lv>=2?'list':'mine');
+    if(j.code==='AUTH'){needLogin('もう一度ログインしてください');throw new Error('ログインが必要です')}
+    if(!j.ok)throw new Error(j.msg||j.code);
+    nameToId={};(j.items||[]).forEach(function(x){nameToId[x.name]=x.id});
+    return (j.items||[]).map(function(x){return {name:x.name,period:x.period,text:x.text,timestamp:x.at}});
+  };
+  window.pwCheck=function(){
+    var ok=AU.user&&AU.user.lv>=2;
+    document.getElementById('pwErr').textContent=ok?'':'管理画面は、担当ホームの管理者と本部事務だけが使えます';
+    document.getElementById('pwErr').style.display=ok?'none':'block';
+    if(!ok)return;
+    document.getElementById('pwCard').classList.add('hidden');document.getElementById('adminBody').classList.remove('hidden');showAdminSection(null);
+  };
+  window.resetPersonData=async function(){
+    var name=document.getElementById('resetNameSel').value; if(!name){toast('スタッフを選んでください','err');return}
+    var s=document.getElementById('aDateStart').value, e=document.getElementById('aDateEnd').value; if(!s||!e){toast('期間を設定してください','err');return}
+    var sd=new Date(s), ed=new Date(e), period=(sd.getMonth()+1)+'/'+sd.getDate()+'〜'+(ed.getMonth()+1)+'/'+ed.getDate();
+    var id=nameToId[name]; if(!id){toast('先に「全員分を読み込む」を押してください','err');return}
+    if(!confirm('「'+name+'」の '+period+' の希望を取り下げにしますか？（記録は残ります）'))return;
+    var st=document.getElementById('resetStatus'), j=await api('withdraw',{staffId:id,period:period});
+    st.textContent=j.ok?('✅ '+name+'の希望を取り下げにしました'):('できませんでした：'+(j.msg||j.code)); st.style.color=j.ok?'var(--gr)':'#c62828';
+  };
+  /* 管理画面の入口：合言葉の欄の代わりに、権限の説明とボタンだけ出す */
+  var pi=document.getElementById('pwInput'); if(pi){pi.style.display='none'; var sub=document.querySelector('#pwCard .pw-sub'); if(sub)sub.textContent='担当ホームの管理者・本部事務は「開く」を押してください'; var b=document.querySelector('#pwCard button'); if(b)b.textContent='開く';}
+  /* 起動時：保存してある許可証を確かめる */
+  (async function(){
+    try{var s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.tok&&s.exp>Date.now()){AU.tok=s.tok;AU.exp=s.exp;var j=await api('me');if(j.ok){setUser(j.user);return}}}catch(e){}
+    needLogin('');
+  })();
+})();
+</script>
+
 </body>
 </html>
