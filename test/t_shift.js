@@ -70,16 +70,19 @@ call({action:'submit',token:tS2b,period:P,text:'12/21（日）○'});
 const mS1=call({action:'mine',token:tS1});ok(mS1.items.length===1&&mS1.items[0].id==='S01','一般職員は自分の希望だけ見られる');
 ok(call({action:'list',token:tS1}).code==='FORBIDDEN','一般職員は他人の一覧を見られない');
 const lM=call({action:'list',token:tM1});ok(lM.items.length===1&&lM.items[0].id==='S01','ホーム管理者（西九条）は西九条の職員だけ（九条は見えない）');
-const lH=call({action:'list',token:tH1});ok(lH.items.length===2,'本部事務（空欄＝全ホーム）は全ホーム');
+const lH=call({action:'list',token:tH1});ok(lH.items.length===2&&lH.items.every(x=>x.id!=='H01'),'本部事務（空欄＝全ホーム）は全ホーム');
 const lA=call({action:'list',token:tA2});ok(lA.items.length===1&&lA.items[0].homes[0]==='nishikujo','システム管理者も担当ホーム（西九条）だけ');
 
+const tH1b=tH1;call({action:'submit',token:tH1b,period:P,text:'本部の希望'});
+ok(!call({action:'list',token:tM1}).items.some(x=>x.id==='H01'),'本部事務の希望は、ホーム管理者の一覧に出ない（本部所属）');
+ok(call({action:'list',token:tH1}).items.some(x=>x.id==='H01'),'全ホーム担当の本部事務には本部の人の希望も見える');
 // --- 取り下げ（削除の代わり） ---
 ok(call({action:'withdraw',token:tS1,staffId:'S01',period:P}).code==='FORBIDDEN','一般職員は取り下げできない（無権限の削除）');
 ok(call({action:'withdraw',token:tM1,staffId:'S02',period:P}).code==='FORBIDDEN','担当外ホームの職員の希望は取り下げできない');
 ok(call({action:'withdraw',token:tM1,staffId:'S01',period:P}).ok,'担当ホームの管理者は取り下げできる');
 ok(sheets['シフト希望'].some(r=>r[1]==='S01'&&r[7]==='取り下げ'),'取り下げても行は消えず記録が残る');
 ok(call({action:'withdraw',token:tM1,staffId:'S01',period:P}).code==='NOTFOUND','同じ取り下げを2回→2回目は対象なし');
-ok(call({action:'list',token:tH1}).items.length===1,'取り下げた希望は一覧に出ない');
+ok(!call({action:'list',token:tH1}).items.some(x=>x.id==='S01'),'取り下げた希望は一覧に出ない');
 
 // --- 失効・退職・ログアウト ---
 ctx.AC_revoke('S02');ok(call({action:'mine',token:tS2b}).code==='AUTH','失効番号を上げるとその人の許可証は全部無効');

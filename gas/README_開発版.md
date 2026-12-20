@@ -22,7 +22,7 @@ GAS の URL は公開の画面に書かれているため、だれでも上の�
 ## テスト（架空の職員だけ）
 
 ```
-node test/t_shift.js        # 認証・権限・旧APIの回避・二重送信・取り下げ・失効など 50項目
+node test/t_shift.js        # 認証・権限・旧APIの回避・二重送信・取り下げ・失効・本部所属など 52項目
 node test/server.js &       # 模擬サーバー（127.0.0.1:8766）
 python3 test/t_shift_ui.py  # 画面（スマホ・タブレット・PC）
 ```

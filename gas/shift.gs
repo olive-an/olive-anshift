@@ -57,6 +57,9 @@ function rows_() {
 }
 function pubRow_(x) { return { at: x.at, id: x.id, name: x.name, homes: x.homes, period: x.period, text: x.text, ver: x.ver, state: x.state }; }
 function homesTxt_(hs) { return hs.map(function (h) { return AC_HOMES[h]; }).join('、'); }
+/* 所属：一般職員・ホーム管理者は担当ホーム、本部事務・システム管理者は「本部」（ホームに属さない） */
+function belongs_(u) { return u.lv >= 3 ? [] : u.homes; }
+function canSeeRow_(u, x) { return x.id === u.id || (x.homes.length ? AC_shareHome(u, x.homes) : (u.lv === 3 && AC_allHomes(u))); }
 
 /* 期間の形（例 12/21〜1/20）と本文の長さを確かめる */
 function checkInput_(period, text) {
@@ -80,9 +83,9 @@ function submit_(u, req) {
       if (hit.text === text) return { ok: true, ver: hit.ver, same: true };   // 二重送信は何もしない
       AC_sheet(SHIFT.OLD).appendRow([hit.at, hit.id, hit.name, homesTxt_(hit.homes), hit.period, hit.text, hit.ver, '出し直し前', hit.image]);
       ver = hit.ver + 1; kind = 'Update';
-      s.getRange(hit.row, 1, 1, SHIFT_COLS.length).setValues([[AC_stamp(), u.id, u.name, homesTxt_(u.homes), period, text, ver, '受付', !!image]]);
+      s.getRange(hit.row, 1, 1, SHIFT_COLS.length).setValues([[AC_stamp(), u.id, u.name, homesTxt_(belongs_(u)), period, text, ver, '受付', !!image]]);
     } else {
-      s.appendRow([AC_stamp(), u.id, u.name, homesTxt_(u.homes), period, text, 1, '受付', !!image]);
+      s.appendRow([AC_stamp(), u.id, u.name, homesTxt_(belongs_(u)), period, text, 1, '受付', !!image]);
     }
     AC_audit(u, 'submit', period, kind === 'New' ? '希望を出した' : '希望を出し直した（版' + ver + '）', hit ? hit.text.slice(0, 200) : '', text.slice(0, 200));
     mail_(kind, u, period, text, image);
@@ -94,7 +97,7 @@ function submit_(u, req) {
 function list_(u, req) {
   AC_need(u, 2);
   var period = req.period ? String(req.period) : '';
-  var items = rows_().filter(function (x) { return (x.id === u.id || AC_shareHome(u, x.homes)) && (!period || x.period === period) && x.state !== '取り下げ'; });
+  var items = rows_().filter(function (x) { return canSeeRow_(u, x) && (!period || x.period === period) && x.state !== '取り下げ'; });
   AC_audit(u, 'list', period || '全期間', '一覧を見た（' + items.length + '件）', '', '');
   return { ok: true, items: items.map(pubRow_) };
 }
@@ -108,7 +111,7 @@ function withdraw_(u, req) {
   try {
     var hit = null; rows_().forEach(function (x) { if (x.id === id && x.period === period && x.state !== '取り下げ') hit = x; });
     if (!hit) throw AC_err('NOTFOUND', 'その希望はありません');
-    if (!AC_shareHome(u, hit.homes)) throw AC_err('FORBIDDEN', '担当外のホームの職員です');
+    if (!canSeeRow_(u, hit) || hit.id === u.id && u.lv < 2) throw AC_err('FORBIDDEN', '担当外のホームの職員です');
     AC_sheet(SHIFT.DATA).getRange(hit.row, 8, 1, 1).setValues([['取り下げ']]);
     AC_audit(u, 'withdraw', period, hit.id + ' の希望を取り下げにした', '受付', '取り下げ');
     return { ok: true };
